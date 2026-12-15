@@ -4,7 +4,7 @@ A full-stack cinema ticket-booking website. Dark green and black design with ani
 
 Live: https://cinema-silk-two.vercel.app
 
-![The live site](docs/screenshot.png)
+![The live site](docs/screenshot.jpg)
 
 ## The problem
 
