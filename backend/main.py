@@ -20,6 +20,8 @@ async def cache_static(request: Request, call_next):
     return resp
 
 # ---------- rate limiting (per client IP, in-memory sliding window) ----------
+# One deque of timestamps per address and per bucket. The lock is there because the
+# server runs a few workers, and the cleanup keeps the dict from growing for ever.
 _hits = collections.defaultdict(collections.deque)
 _hits_lock = threading.Lock()
 
@@ -122,6 +124,8 @@ def _set_setting(cur, key, value):
                      "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"), (key, value))
 
 def admin_ok(request: Request):
+    # The cookie is compared with the session value stored in the database, so signing
+    # out on one device and rotating the token invalidates it everywhere.
     tok = request.cookies.get(ADMIN_COOKIE, "")
     if not tok: return False
     con = db.connect(); cur = con.cursor()
@@ -358,7 +362,10 @@ class BookingIn(BaseModel):
 
 @app.post("/api/bookings", status_code=201)
 def book(inp: BookingIn, request: Request):
+    # Twenty booking attempts per address every five minutes, enough for one group.
     rate_limit(request, "book", 20, 300)
+    # Clean the seat list first: upper case, no spaces, no duplicates, so "f3" and "F3"
+    # cannot slip past the clash check as two different seats.
     seats = sorted({s.strip().upper() for s in inp.seats})
     for s in seats:
         if not re.fullmatch(r"[A-F]([1-9]|10)", s):
@@ -376,8 +383,12 @@ def book(inp: BookingIn, request: Request):
         cur.execute(db.q("""SELECT bs.seat FROM booking_seats bs JOIN bookings b ON b.id = bs.booking_id
                             WHERE b.showtime_id = %s"""), (inp.showtime_id,))
         taken = {r[0] for r in cur.fetchall()}
+        # Ask the database which seats are already sold, then compare with the request.
+        # The unique index in db.py is the real guard; this check just gives a clear message.
         clash = taken & set(seats)
         if clash: raise HTTPException(409, "seats already booked: " + ", ".join(sorted(clash)))
+        # The total is built here from the seat rows and the combo prices in the
+        # database. Nothing the browser sends is used as a price.
         total = sum(PRICE_PRE if s[0] in PREMIUM_ROWS else PRICE_STD for s in seats)
         clean_combos = {int(k): int(v) for k, v in inp.combos.items() if int(v) > 0}
         prices = combo_prices(cur, list(clean_combos))
@@ -395,6 +406,8 @@ def book(inp: BookingIn, request: Request):
         for cid, qty in clean_combos.items():
             cur.execute(db.q("INSERT INTO booking_combos (booking_id, combo_id, qty) VALUES (%s,%s,%s)"), (bid, cid, qty))
         con.commit()
+        # The email is prepared after the commit, so a failed email can never cancel a
+        # booking that the customer already sees on screen.
         try:
             combo_lines = []
             if clean_combos:
