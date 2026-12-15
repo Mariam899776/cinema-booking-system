@@ -72,6 +72,10 @@ app.py              Vercel entrypoint
 
 MIT
 
+## Architecture
+
+![Architecture](docs/architecture.png)
+
 ## How this was built
 
 I chose the idea, wrote the requirements and decided what shipped.
