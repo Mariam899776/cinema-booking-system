@@ -4,6 +4,8 @@ A full-stack cinema ticket-booking website. Dark green and black design with ani
 
 Live: https://cinema-silk-two.vercel.app
 
+![The live site](docs/screenshot.png)
+
 ## The problem
 
 A small cinema sells tickets and snacks at the counter, which means queues and double-booked seats. This site moves both online: the customer picks a show, picks exact seats on a seat map, orders snacks, and gets a booking reference. The manager sees every booking and moves it through received, done or cancelled.
