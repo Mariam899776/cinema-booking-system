@@ -2,11 +2,17 @@
 
 A full-stack cinema ticket-booking website. Dark green and black design with animations, real movies browsable by genre, seat booking with an interactive seat map, snack and combo ordering, and user accounts.
 
+Live: https://cinema-silk-two.vercel.app
+
+## The problem
+
+A small cinema sells tickets and snacks at the counter, which means queues and double-booked seats. This site moves both online: the customer picks a show, picks exact seats on a seat map, orders snacks, and gets a booking reference. The manager sees every booking and moves it through received, done or cancelled.
+
 ## Stack
 
 - **Frontend:** React (Vite)
 - **Backend:** Python, FastAPI (REST API, auto docs at `/docs`)
-- **Database:** PostgreSQL in production, SQLite locally
+- **Database:** PostgreSQL in production (Neon), SQLite locally
 
 ## Features
 
@@ -16,6 +22,14 @@ A full-stack cinema ticket-booking website. Dark green and black design with ani
 - Sign up / log in (PBKDF2-hashed passwords, HttpOnly session cookie) with an account page for tickets and orders
 - Animations: 3D poster tilt, cursor glow, scrolling ticker, scroll reveals
 
+## How the seat protection works
+
+Seats are rows in `booking_seats`, and the table has `UNIQUE(booking_id, seat)`. A second booking for the same seat and show fails at the database, not in the browser, so two people clicking at the same time cannot both get row F seat 7. Totals are recalculated on the server from the show and the combo prices, so a price edited in the browser changes nothing.
+
+## Admin
+
+`/admin` inside the site. The first visit sets the admin password, and it is stored as a hash. From there the dashboard shows the day's bookings, totals and snack orders, and moves a booking between received, done and cancelled. Login is rate limited to 10 attempts per 10 minutes per address.
+
 ## Run locally
 
 ```bash
@@ -24,15 +38,36 @@ cd frontend && npm install && npm run build && cd ..
 uvicorn backend.main:app --reload
 ```
 
-Open http://localhost:8000
+Open http://localhost:8000. Without `DATABASE_URL` the app uses a local SQLite file.
+
+## Tests
+
+There are no automated tests in this repository yet. The flows were checked by hand: signup and login, a booking on a partly booked show, a double booking on the same seat, snack ordering, and the admin status change. The API also documents every route at `/docs`, which is the quickest way to try one.
 
 ## Deploy
 
-Configured for Railway: `railpack.json` carries the start command; set `DATABASE_URL` to a PostgreSQL database.
+Two options are set up:
 
-## Deploy
+- Vercel serverless with Neon Postgres. `vercel.json` and `app.py` are the entrypoint; set `DATABASE_URL`.
+- Railway. `railpack.json` carries the start command; set `DATABASE_URL`.
 
-Deployed on Vercel (serverless) with Neon Postgres.
+## What it does not do
 
+- No online payment. A booking is a reservation, and the ticket is paid at the counter.
+- No email verification and no password reset. Signup creates the account immediately.
+- No seat holds or timeouts. A booked seat stays booked.
+- Cancelling a booking does not free its seats. The seat list counts every booking, so a cancelled booking still shows as taken.
+- The alert email is optional. Without `RESEND_API_KEY` or the Gmail settings, bookings still work and no email is sent.
 
+## Files
 
+```
+backend/main.py     the API: movies, showtimes, seats, bookings, orders, auth, admin
+backend/db.py       schema, seed data (22 movies, combos) and queries
+frontend/src        React app: booking steps, seat map, account, admin
+app.py              Vercel entrypoint
+```
+
+## License
+
+MIT
