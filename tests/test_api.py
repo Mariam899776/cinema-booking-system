@@ -85,6 +85,32 @@ def test_cancelled_booking_frees_its_seats(client, admin):
     again = book(client, ["C3"])
     assert again.status_code == 201, again.text
 
+def test_a_cancelled_booking_cannot_take_back_a_resold_seat(client, admin):
+    sid = first_showtime_id()
+    first = book(client, ["F7"])
+    assert first.status_code == 201, first.text
+    first_ref = first.json()["ref"]
+
+    r = admin.post("/api/admin/status", json={"kind": "booking", "ref": first_ref, "status": "cancelled"})
+    assert r.status_code == 200, r.text
+
+    second = book(client, ["F7"], phone="01033334444")
+    assert second.status_code == 201, second.text
+    second_ref = second.json()["ref"]
+
+    # Putting the cancelled booking back would hold F7 twice, so it is refused.
+    r = admin.post("/api/admin/status", json={"kind": "booking", "ref": first_ref, "status": "received"})
+    assert r.status_code == 409, r.text
+    assert "F7" in r.json()["detail"]
+    assert "F7" in taken_seats(client, sid)
+
+    # Once the newer booking is cancelled the seat is free again, and the old one can return.
+    r = admin.post("/api/admin/status", json={"kind": "booking", "ref": second_ref, "status": "cancelled"})
+    assert r.status_code == 200, r.text
+    r = admin.post("/api/admin/status", json={"kind": "booking", "ref": first_ref, "status": "received"})
+    assert r.status_code == 200, r.text
+    assert "F7" in taken_seats(client, sid)
+
 
 def test_booking_lookup_needs_the_phone_it_was_booked_with(client):
     r = book(client, ["D4"], phone="01098765432")

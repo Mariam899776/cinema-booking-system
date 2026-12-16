@@ -240,6 +240,25 @@ def admin_status(inp: AdminStatusIn, request: Request):
     if inp.status not in ADMIN_STATUSES: raise HTTPException(400, "bad status")
     tbl = "bookings" if inp.kind == "booking" else "orders"
     con = db.connect(); cur = con.cursor()
+    if inp.kind == "booking" and inp.status != "cancelled":
+        # Cancelling gives the seats back, so a cancelled booking can be put back to
+        # received or done only while its seats are still free. If someone booked one
+        # of them in the meantime, restoring this booking would hold the same seat twice.
+        cur.execute(db.q("SELECT id, showtime_id, status FROM bookings WHERE ref = %s"), (inp.ref,))
+        current = cur.fetchone()
+        if current and current[2] == "cancelled":
+            # Hold the showtime row a new booking also locks, so a booking cannot slip
+            # in between this check and the status change.
+            cur.execute(db.q("SELECT id FROM showtimes WHERE id = %s" + (" FOR UPDATE" if db.USE_PG else "")), (current[1],))
+            cur.execute(db.q("""SELECT bs.seat FROM booking_seats bs
+                                JOIN bookings b ON b.id = bs.booking_id
+                                WHERE b.showtime_id = %s AND b.status <> 'cancelled' AND b.id <> %s
+                                AND bs.seat IN (SELECT seat FROM booking_seats WHERE booking_id = %s)"""),
+                        (current[1], current[0], current[0]))
+            resold = sorted({r[0] for r in cur.fetchall()})
+            if resold:
+                con.close()
+                raise HTTPException(409, f"Seat {', '.join(resold)} has been booked again since this booking was cancelled. Cancel the newer booking first, or leave this one cancelled.")
     cur.execute(db.q(f"UPDATE {tbl} SET status = %s WHERE ref = %s"), (inp.status, inp.ref))
     if cur.rowcount == 0:
         con.close(); raise HTTPException(404, "not found")

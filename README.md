@@ -26,7 +26,7 @@ A small cinema sells tickets and snacks at the counter, which means queues and d
 
 ## How the seat protection works
 
-Seats are rows in `booking_seats`, and the table has `UNIQUE(booking_id, seat)`. A second booking for the same seat and show fails at the database, not in the browser, so two people clicking at the same time cannot both get row F seat 7. Cancelled bookings are left out of the seat map and the clash check, so cancelling frees the seats. Totals are recalculated on the server from the show and the combo prices, so a price edited in the browser changes nothing.
+Seats are rows in `booking_seats`, and the table has `UNIQUE(booking_id, seat)`. A second booking for the same seat and show fails at the database, not in the browser, so two people clicking at the same time cannot both get row F seat 7. Cancelled bookings are left out of the seat map and the clash check, so cancelling frees the seats. A cancelled booking can be put back to received or done only while its seats are still free: if a seat has been booked again, the change is refused with a 409 and the newer booking has to be cancelled first. Totals are recalculated on the server from the show and the combo prices, so a price edited in the browser changes nothing.
 
 A ticket is looked up with its reference and the phone number it was booked with, and the lookup is rate limited, so a guessed reference alone returns nothing.
 
