@@ -380,6 +380,11 @@ def book(inp: BookingIn, request: Request):
         st = cur.fetchone()
         if not st: raise HTTPException(404, "showtime not found")
         st = dict(zip(["id", "show_date", "show_time", "title"], st))
+        # Lock the showtime row for the rest of this transaction. Two people who tap
+        # the same seat at the same moment queue here, so the second one reaches the
+        # clash check below after the first one has committed its seat.
+        cur.execute(db.q("SELECT id FROM showtimes WHERE id = %s" + (" FOR UPDATE" if db.USE_PG else "")),
+                    (inp.showtime_id,))
         cur.execute(db.q("""SELECT bs.seat FROM booking_seats bs JOIN bookings b ON b.id = bs.booking_id
                             WHERE b.showtime_id = %s"""), (inp.showtime_id,))
         taken = {r[0] for r in cur.fetchall()}
