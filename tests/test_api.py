@@ -101,7 +101,10 @@ def test_a_cancelled_booking_cannot_take_back_a_resold_seat(client, admin):
     # Putting the cancelled booking back would hold F7 twice, so it is refused.
     r = admin.post("/api/admin/status", json={"kind": "booking", "ref": first_ref, "status": "received"})
     assert r.status_code == 409, r.text
-    assert "F7" in r.json()["detail"]
+    detail = r.json()["detail"]
+    assert "F7" in detail
+    # The admin page shows this text under the row, so it has to read as a reason.
+    assert "booked again since this booking was cancelled" in detail
     assert "F7" in taken_seats(client, sid)
 
     # Once the newer booking is cancelled the seat is free again, and the old one can return.

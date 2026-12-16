@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react'
 const egp = n => n.toLocaleString('en-EG') + ' EGP'
 const STATUSES = ['received', 'done', 'cancelled']
 
-function StatusBtns({ kind, item, onSet }) {
+function StatusBtns({ kind, item, onSet, onError }) {
   const [busy, setBusy] = useState(false)
   async function set(status) {
     if (status === item.status) return
@@ -13,8 +13,23 @@ function StatusBtns({ kind, item, onSet }) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ kind, ref: item.ref, status })
       })
-      if (r.ok) onSet(item.ref, status)
-    } catch {}
+      if (r.ok) {
+        onSet(item.ref, status)
+        onError(item.ref, '')
+      } else {
+        // The server refuses some changes on purpose, for example putting a cancelled
+        // booking back on a seat that has been booked again. Say why instead of
+        // leaving the buttons looking dead.
+        let reason = 'That change was refused. Reload and try again.'
+        try {
+          const body = await r.json()
+          if (body && body.detail) reason = body.detail
+        } catch {}
+        onError(item.ref, reason)
+      }
+    } catch {
+      onError(item.ref, 'Could not reach the server. Try again.')
+    }
     setBusy(false)
   }
   return (
@@ -35,6 +50,7 @@ export default function Admin() {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [data, setData] = useState(null)
+  const [rowErrors, setRowErrors] = useState({})
 
   const load = () => fetch('/api/admin/summary').then(r => r.ok ? r.json() : null).then(setData).catch(() => {})
   useEffect(() => {
@@ -59,6 +75,7 @@ export default function Admin() {
     await fetch('/api/admin/logout', { method: 'POST' }).catch(() => {})
     setMe({ logged_in: false, password_set: true }); setData(null); setPassword('')
   }
+  const onError = (ref, message) => setRowErrors(e => ({ ...e, [ref]: message }))
   const onSet = (ref, status) => setData(d => ({
     bookings: d.bookings.map(b => b.ref === ref ? { ...b, status } : b),
     orders: d.orders.map(o => o.ref === ref ? { ...o, status } : o),
@@ -111,7 +128,8 @@ export default function Admin() {
                 {b.combos.length > 0 && <> · snacks: {b.combos.map(c => c.name + ' x' + c.qty).join(', ')}</>}
                 <div className="admin-sub">{b.name} · {b.phone} · {egp(b.total)} · {b.created_at?.slice(0, 16).replace('T', ' ')}</div>
               </div>
-              <StatusBtns kind="booking" item={b} onSet={onSet} />
+              {rowErrors[b.ref] && <p className="form-err admin-row-err">{rowErrors[b.ref]}</p>}
+              <StatusBtns kind="booking" item={b} onSet={onSet} onError={onError} />
             </div>
           ))}
         </div>
@@ -125,7 +143,8 @@ export default function Admin() {
                 {o.booking_ref && <> · for ticket {o.booking_ref}</>}
                 <div className="admin-sub">{o.name} · {o.phone} · {egp(o.total)} · {o.created_at?.slice(0, 16).replace('T', ' ')}</div>
               </div>
-              <StatusBtns kind="order" item={o} onSet={onSet} />
+              {rowErrors[o.ref] && <p className="form-err admin-row-err">{rowErrors[o.ref]}</p>}
+              <StatusBtns kind="order" item={o} onSet={onSet} onError={onError} />
             </div>
           ))}
         </div>
