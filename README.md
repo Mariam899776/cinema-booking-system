@@ -26,11 +26,13 @@ A small cinema sells tickets and snacks at the counter, which means queues and d
 
 ## How the seat protection works
 
-Seats are rows in `booking_seats`, and the table has `UNIQUE(booking_id, seat)`. A second booking for the same seat and show fails at the database, not in the browser, so two people clicking at the same time cannot both get row F seat 7. Totals are recalculated on the server from the show and the combo prices, so a price edited in the browser changes nothing.
+Seats are rows in `booking_seats`, and the table has `UNIQUE(booking_id, seat)`. A second booking for the same seat and show fails at the database, not in the browser, so two people clicking at the same time cannot both get row F seat 7. Cancelled bookings are left out of the seat map and the clash check, so cancelling frees the seats. Totals are recalculated on the server from the show and the combo prices, so a price edited in the browser changes nothing.
+
+A ticket is looked up with its reference and the phone number it was booked with, and the lookup is rate limited, so a guessed reference alone returns nothing.
 
 ## Admin
 
-`/admin` inside the site. The first visit sets the admin password, and it is stored as a hash. From there the dashboard shows the day's bookings, totals and snack orders, and moves a booking between received, done and cancelled. Login is rate limited to 10 attempts per 10 minutes per address.
+`/admin` inside the site. On a fresh deployment the admin page only creates its first password when the `ADMIN_SETUP_TOKEN` environment variable is entered with it, so the first visitor cannot claim the dashboard. The password is stored as a hash. From there the dashboard shows the day's bookings, totals and snack orders, and moves a booking between received, done and cancelled. Login is rate limited to 10 attempts per 10 minutes per address.
 
 ## Run locally
 
@@ -44,7 +46,12 @@ Open http://localhost:8000. Without `DATABASE_URL` the app uses a local SQLite f
 
 ## Tests
 
-There are no automated tests in this repository yet. The flows were checked by hand: signup and login, a booking on a partly booked show, a double booking on the same seat, snack ordering, and the admin status change. The API also documents every route at `/docs`, which is the quickest way to try one.
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+The API tests run on a temporary SQLite file: booking, the seat clash check, cancelled bookings freeing their seats, the phone-protected ticket lookup and its rate limit, the first-admin setup token, the activity list cap, and the client address used for rate limiting. The API also documents every route at `/docs`, which is the quickest way to try one.
 
 ## Deploy
 
@@ -58,7 +65,6 @@ Two options are set up:
 - No online payment. A booking is a reservation, and the ticket is paid at the counter.
 - No email verification and no password reset. Signup creates the account immediately.
 - No seat holds or timeouts. A booked seat stays booked.
-- Cancelling a booking does not free its seats. The seat list counts every booking, so a cancelled booking still shows as taken.
 - The alert email is optional. Without `RESEND_API_KEY` or the Gmail settings, bookings still work and no email is sent.
 
 ## Files

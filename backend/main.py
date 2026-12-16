@@ -25,10 +25,20 @@ async def cache_static(request: Request, call_next):
 _hits = collections.defaultdict(collections.deque)
 _hits_lock = threading.Lock()
 
+def client_ip(request: Request) -> str:
+    """The caller's address as the proxy in front of the app saw it.
+
+    The app runs behind one proxy (Vercel), which appends the real address to
+    x-forwarded-for. Anything the caller typed into that header sits in front of it,
+    so only the last entry is used and the header is never trusted further back.
+    """
+    fwd = request.headers.get("x-forwarded-for") or ""
+    parts = [p.strip() for p in fwd.split(",") if p.strip()]
+    if parts: return parts[-1]
+    return request.client.host if request.client else "?"
+
 def rate_limit(request: Request, bucket: str, max_hits: int, window: int):
-    ip = request.client.host if request.client else "?"
-    fwd = request.headers.get("x-forwarded-for")
-    if fwd: ip = fwd.split(",")[0].strip()
+    ip = client_ip(request)
     key = f"{bucket}:{ip}"
     now = time.monotonic()
     with _hits_lock:
@@ -135,6 +145,7 @@ def admin_ok(request: Request):
 
 class AdminLoginIn(BaseModel):
     password: str = Field(min_length=6, max_length=100)
+    setup_token: str = Field(default="", max_length=200)
 
 @app.get("/api/admin/me")
 def admin_me(request: Request):
@@ -154,11 +165,17 @@ def admin_login(inp: AdminLoginIn, response: Response, request: Request):
             con.close()
             raise HTTPException(401, "wrong password")
     else:
+        # Nobody becomes the admin just by being the first visitor: the first password is
+        # only accepted when the deployment's ADMIN_SETUP_TOKEN is presented with it.
+        expected = os.environ.get("ADMIN_SETUP_TOKEN", "")
+        if not expected or not secrets.compare_digest(expected.encode(), inp.setup_token.strip().encode()):
+            con.close()
+            raise HTTPException(403, "This deployment has no admin yet. Set ADMIN_SETUP_TOKEN and enter it here to create the first admin.")
         _set_setting(cur, "admin_password_hash", db.hash_password(inp.password))
     token = secrets.token_urlsafe(32)
     _set_setting(cur, "admin_session", token)
     con.commit(); con.close()
-    response.set_cookie(ADMIN_COOKIE, token, httponly=True, samesite="lax", max_age=7*24*3600)
+    response.set_cookie(ADMIN_COOKIE, token, httponly=True, samesite="lax", secure=True, max_age=7*24*3600)
     return {"ok": True, "first_run": first_run}
 
 @app.post("/api/admin/logout")
@@ -283,8 +300,10 @@ def seats(showtime_id: int):
     cur.execute(db.q("SELECT id FROM showtimes WHERE id = %s"), (showtime_id,))
     if not cur.fetchone():
         con.close(); raise HTTPException(404, "showtime not found")
+    # A cancelled booking no longer holds its seats, so only live bookings count.
     cur.execute(db.q("""SELECT bs.seat FROM booking_seats bs
-                        JOIN bookings b ON b.id = bs.booking_id WHERE b.showtime_id = %s"""), (showtime_id,))
+                        JOIN bookings b ON b.id = bs.booking_id
+                        WHERE b.showtime_id = %s AND b.status <> 'cancelled'"""), (showtime_id,))
     taken = [r["seat"] for r in db.rows(cur)]
     con.close()
     return {"rows": ROWS, "cols": COLS, "premium_rows": sorted(PREMIUM_ROWS),
@@ -386,7 +405,7 @@ def book(inp: BookingIn, request: Request):
         cur.execute(db.q("SELECT id FROM showtimes WHERE id = %s" + (" FOR UPDATE" if db.USE_PG else "")),
                     (inp.showtime_id,))
         cur.execute(db.q("""SELECT bs.seat FROM booking_seats bs JOIN bookings b ON b.id = bs.booking_id
-                            WHERE b.showtime_id = %s"""), (inp.showtime_id,))
+                            WHERE b.showtime_id = %s AND b.status <> 'cancelled'"""), (inp.showtime_id,))
         taken = {r[0] for r in cur.fetchall()}
         # Ask the database which seats are already sold, then compare with the request.
         # The unique index in db.py is the real guard; this check just gives a clear message.
@@ -436,16 +455,29 @@ def book(inp: BookingIn, request: Request):
     finally:
         con.close()
 
+def _digits(s):
+    return re.sub(r"\D", "", s or "")
+
 @app.get("/api/bookings/{ref}")
-def get_booking(ref: str):
+def get_booking(ref: str, request: Request, phone: str = ""):
+    """Look a ticket up with its reference and the phone number it was booked with.
+
+    A six digit reference on its own is guessable, so it is never enough: the phone
+    the booking was made with has to match, and lookups are rate limited per address.
+    """
+    rate_limit(request, "lookup", 20, 300)
     if not re.fullmatch(r"CIN-\d{6}", ref): raise HTTPException(400, "bad reference")
+    given = _digits(phone)
+    if len(given) < 8:
+        raise HTTPException(403, "Enter the phone number the booking was made with.")
     con = db.connect(); cur = con.cursor()
-    cur.execute(db.q("""SELECT b.ref, b.name, b.total, s.show_date, s.show_time, m.title
+    cur.execute(db.q("""SELECT b.ref, b.name, b.phone, b.total, s.show_date, s.show_time, m.title
                         FROM bookings b JOIN showtimes s ON s.id = b.showtime_id
                         JOIN movies m ON m.id = s.movie_id WHERE b.ref = %s"""), (ref,))
     r = cur.fetchone()
-    if not r: con.close(); raise HTTPException(404, "not found")
-    out = dict(zip(["ref", "name", "total", "date", "time", "movie"], r))
+    if not r or not secrets.compare_digest(_digits(r[2]), given):
+        con.close(); raise HTTPException(404, "not found")
+    out = {"ref": r[0], "name": r[1], "total": r[3], "date": r[4], "time": r[5], "movie": r[6]}
     cur.execute(db.q("""SELECT bs.seat FROM booking_seats bs JOIN bookings b ON b.id = bs.booking_id
                         WHERE b.ref = %s ORDER BY bs.seat"""), (ref,))
     out["seats"] = [x[0] for x in cur.fetchall()]
@@ -513,13 +545,13 @@ def my_activity(request: Request):
     cur.execute(db.q("""SELECT b.ref, b.total, b.created_at, s.show_date, s.show_time, m.title
                         FROM bookings b JOIN showtimes s ON s.id = b.showtime_id
                         JOIN movies m ON m.id = s.movie_id
-                        WHERE b.user_id = %s ORDER BY b.id DESC"""), (user["id"],))
+                        WHERE b.user_id = %s ORDER BY b.id DESC LIMIT 100"""), (user["id"],))
     bookings = db.rows(cur)
     for b in bookings:
         cur.execute(db.q("""SELECT bs.seat FROM booking_seats bs JOIN bookings b ON b.id = bs.booking_id
                             WHERE b.ref = %s ORDER BY bs.seat"""), (b["ref"],))
         b["seats"] = [x[0] for x in cur.fetchall()]
-    cur.execute(db.q("SELECT ref, total, status, created_at FROM orders WHERE user_id = %s ORDER BY id DESC"), (user["id"],))
+    cur.execute(db.q("SELECT ref, total, status, created_at FROM orders WHERE user_id = %s ORDER BY id DESC LIMIT 100"), (user["id"],))
     orders = db.rows(cur)
     con.close()
     return {"bookings": bookings, "orders": orders}

@@ -31,6 +31,7 @@ function StatusBtns({ kind, item, onSet }) {
 export default function Admin() {
   const [me, setMe] = useState(null)
   const [password, setPassword] = useState('')
+  const [setupToken, setSetupToken] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [data, setData] = useState(null)
@@ -46,7 +47,7 @@ export default function Admin() {
     try {
       const r = await fetch('/api/admin/login', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password })
+        body: JSON.stringify({ password, setup_token: setupToken })
       })
       const d = await r.json()
       if (!r.ok) setErr(typeof d.detail === 'string' ? d.detail : 'Login failed.')
@@ -70,8 +71,11 @@ export default function Admin() {
       <h2 className="auth-title">Cinema admin</h2>
       <p className="auth-sub">{me.password_set
         ? 'Enter the admin password.'
-        : 'First visit: the password you enter now becomes the admin password. Choose a strong one and keep it safe.'}</p>
+        : 'First visit: this deployment needs its ADMIN_SETUP_TOKEN, and the password you enter becomes the admin password.'}</p>
       <div className="form-grid auth-grid">
+        {!me.password_set && <label>Setup token<input type="password" value={setupToken} maxLength="200"
+          autoComplete="off"
+          onChange={e => setSetupToken(e.target.value)} /></label>}
         <label>Password<input type="password" value={password} maxLength="100"
           autoComplete={me.password_set ? 'current-password' : 'new-password'}
           onChange={e => setPassword(e.target.value)}
@@ -81,7 +85,7 @@ export default function Admin() {
       {err && <p className="form-err">{err}</p>}
       <div className="book-btns auth-btns">
         <button className="btn btn-solid" type="button" disabled={password.length < 6 || busy} onClick={login}>
-          {busy ? 'One moment…' : me.password_set ? 'Log in' : 'Set password & log in'}
+          {busy ? 'One moment…' : me.password_set ? 'Log in' : 'Create admin & log in'}
         </button>
       </div>
     </div>
