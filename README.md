@@ -32,7 +32,7 @@ A ticket is looked up with its reference and the phone number it was booked with
 
 ## Admin
 
-`/admin` inside the site. On a fresh deployment the admin page only creates its first password when the `ADMIN_SETUP_TOKEN` environment variable is entered with it, so the first visitor cannot claim the dashboard. The password is stored as a hash. From there the dashboard shows the day's bookings, totals and snack orders, and moves a booking between received, done and cancelled. Login is rate limited to 10 attempts per 10 minutes per address.
+`/admin` inside the site. On a fresh deployment the admin page only creates its first password when the `ADMIN_SETUP_TOKEN` environment variable is entered with it, so the first visitor cannot claim the dashboard; a request from the machine itself may create it without the token, so a clone run locally works out of the box. The password is stored as a hash. From there the dashboard shows the day's bookings, totals and snack orders, and moves a booking between received, done and cancelled. Login is rate limited to 10 attempts per 10 minutes per address.
 
 ## Run locally
 

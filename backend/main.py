@@ -143,6 +143,23 @@ def admin_ok(request: Request):
     con.close()
     return bool(saved) and secrets.compare_digest(saved, tok)
 
+def _is_loopback(host: str) -> bool:
+    """True when the request comes from this machine itself."""
+    return host in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+def first_admin_allowed(request: Request, setup_token: str = "") -> bool:
+    """May this request create the very first admin password?
+
+    From the machine itself: yes, so a fresh clone works out of the box. From anywhere
+    else: only with the deployment's ADMIN_SETUP_TOKEN.
+    """
+    host = request.client.host if request.client else ""
+    if _is_loopback(host):
+        return True
+    expected = os.environ.get("ADMIN_SETUP_TOKEN", "")
+    given = (setup_token or "").strip()
+    return bool(expected) and secrets.compare_digest(expected.encode(), given.encode())
+
 class AdminLoginIn(BaseModel):
     password: str = Field(min_length=6, max_length=100)
     setup_token: str = Field(default="", max_length=200)
@@ -165,10 +182,10 @@ def admin_login(inp: AdminLoginIn, response: Response, request: Request):
             con.close()
             raise HTTPException(401, "wrong password")
     else:
-        # Nobody becomes the admin just by being the first visitor: the first password is
-        # only accepted when the deployment's ADMIN_SETUP_TOKEN is presented with it.
-        expected = os.environ.get("ADMIN_SETUP_TOKEN", "")
-        if not expected or not secrets.compare_digest(expected.encode(), inp.setup_token.strip().encode()):
+        # Nobody becomes the admin just by being the first visitor from the internet. A
+        # request from this machine (a clone run on a laptop for a demo) may create the
+        # first password; anything else has to present the deployment's ADMIN_SETUP_TOKEN.
+        if not first_admin_allowed(request, inp.setup_token):
             con.close()
             raise HTTPException(403, "This deployment has no admin yet. Set ADMIN_SETUP_TOKEN and enter it here to create the first admin.")
         _set_setting(cur, "admin_password_hash", db.hash_password(inp.password))

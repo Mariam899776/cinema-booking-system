@@ -161,3 +161,22 @@ def test_client_ip_uses_the_last_forwarded_hop():
     assert client_ip(Req({"x-forwarded-for": "1.2.3.4, 203.0.113.9"})) == "203.0.113.9"
     assert client_ip(Req({"x-forwarded-for": "203.0.113.9"})) == "203.0.113.9"
     assert client_ip(Req({})) == "10.0.0.9"
+
+
+def test_only_this_machine_may_create_the_first_admin(monkeypatch):
+    from backend.main import first_admin_allowed
+
+    class Req:
+        def __init__(self, host):
+            self.client = type("C", (), {"host": host})()
+
+    monkeypatch.delenv("ADMIN_SETUP_TOKEN", raising=False)
+    # A clone run on the machine itself works with no setup at all.
+    assert first_admin_allowed(Req("127.0.0.1"), "") is True
+    assert first_admin_allowed(Req("::1"), "") is True
+    # A visitor from the internet cannot claim the admin seat.
+    assert first_admin_allowed(Req("203.0.113.9"), "") is False
+
+    monkeypatch.setenv("ADMIN_SETUP_TOKEN", "deploy-token")
+    assert first_admin_allowed(Req("203.0.113.9"), "deploy-token") is True
+    assert first_admin_allowed(Req("203.0.113.9"), "wrong") is False
