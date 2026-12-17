@@ -265,6 +265,53 @@ def admin_status(inp: AdminStatusIn, request: Request):
     con.commit(); con.close()
     return {"ok": True}
 
+@app.delete("/api/admin/bookings/{ref}")
+def admin_delete_booking(ref: str, request: Request):
+    """Removes a booking and its seats. Admin only, and it is the only way to erase a
+    test or duplicate row from the dashboard - cancelling keeps the record."""
+    if not admin_ok(request): raise HTTPException(401, "not signed in")
+    con = db.connect(); cur = con.cursor()
+    cur.execute(db.q("SELECT id FROM bookings WHERE ref = %s"), (ref,))
+    row = cur.fetchone()
+    if not row:
+        con.close(); raise HTTPException(404, "not found")
+    bid = row[0]
+    cur.execute(db.q("DELETE FROM booking_seats WHERE booking_id = %s"), (bid,))
+    cur.execute(db.q("DELETE FROM booking_combos WHERE booking_id = %s"), (bid,))
+    cur.execute(db.q("DELETE FROM bookings WHERE id = %s"), (bid,))
+    con.commit(); con.close()
+    return {"ok": True, "deleted": ref}
+
+@app.delete("/api/admin/orders/{ref}")
+def admin_delete_order(ref: str, request: Request):
+    """Removes a snack order and its lines. Admin only."""
+    if not admin_ok(request): raise HTTPException(401, "not signed in")
+    con = db.connect(); cur = con.cursor()
+    cur.execute(db.q("SELECT id FROM orders WHERE ref = %s"), (ref,))
+    row = cur.fetchone()
+    if not row:
+        con.close(); raise HTTPException(404, "not found")
+    oid = row[0]
+    cur.execute(db.q("DELETE FROM order_items WHERE order_id = %s"), (oid,))
+    cur.execute(db.q("DELETE FROM orders WHERE id = %s"), (oid,))
+    con.commit(); con.close()
+    return {"ok": True, "deleted": ref}
+
+@app.delete("/api/admin/users/{user_id}")
+def admin_delete_user(user_id: int, request: Request):
+    """Removes a customer account (test and spam cleanup). Their bookings and orders are
+    kept for the books and detached from the person."""
+    if not admin_ok(request): raise HTTPException(401, "not signed in")
+    con = db.connect(); cur = con.cursor()
+    cur.execute(db.q("SELECT id FROM users WHERE id = %s"), (user_id,))
+    if not cur.fetchone():
+        con.close(); raise HTTPException(404, "not found")
+    cur.execute(db.q("UPDATE bookings SET user_id = NULL WHERE user_id = %s"), (user_id,))
+    cur.execute(db.q("DELETE FROM sessions WHERE user_id = %s"), (user_id,))
+    cur.execute(db.q("DELETE FROM users WHERE id = %s"), (user_id,))
+    con.commit(); con.close()
+    return {"ok": True, "deleted": user_id}
+
 # ---------- helpers ----------
 def current_user(request: Request):
     con = db.connect(); cur = con.cursor()

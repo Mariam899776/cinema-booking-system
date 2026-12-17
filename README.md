@@ -91,3 +91,10 @@ An AI assistant wrote a large part of the code with me, including most of the fi
 I reviewed every file, ran the app and the tests, and fixed what broke.
 When something did not match what I wanted, I changed it or had it redone.
 The limits above are things I ran into while testing, not guesses.
+
+## Admin-only cleanup
+
+`DELETE /api/admin/bookings/{ref}`, `DELETE /api/admin/orders/{ref}` and
+`DELETE /api/admin/users/{id}` remove a test or spam row for good (cancelling keeps the
+record). All three need a valid admin session; deleting a customer detaches their bookings
+and orders rather than erasing the sales history.
