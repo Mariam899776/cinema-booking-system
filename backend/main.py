@@ -203,6 +203,27 @@ def admin_logout(request: Request, response: Response):
     response.delete_cookie(ADMIN_COOKIE)
     return {"ok": True}
 
+class AdminPasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=100)
+    new_password: str = Field(min_length=6, max_length=100)
+
+@app.post("/api/admin/change-password")
+def admin_change_password(inp: AdminPasswordIn, request: Request, response: Response):
+    if not admin_ok(request): raise HTTPException(401, "not signed in")
+    rate_limit(request, "change-password", 10, 300)
+    con = db.connect(); cur = con.cursor()
+    saved = _get_setting(cur, "admin_password_hash")
+    if not saved or not db.verify_password(inp.current_password, saved):
+        con.close()
+        raise HTTPException(401, "current password is wrong")
+    _set_setting(cur, "admin_password_hash", db.hash_password(inp.new_password))
+    # Every session ends with the old password, including this one; the browser is asked
+    # to sign in again rather than being left holding a cookie nobody can revoke.
+    _set_setting(cur, "admin_session", "")
+    con.commit(); con.close()
+    response.delete_cookie(ADMIN_COOKIE)
+    return {"ok": True}
+
 @app.get("/api/admin/summary")
 def admin_summary(request: Request):
     if not admin_ok(request): raise HTTPException(401, "not signed in")

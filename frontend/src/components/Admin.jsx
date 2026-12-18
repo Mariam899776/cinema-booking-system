@@ -43,6 +43,46 @@ function StatusBtns({ kind, item, onSet, onError }) {
   )
 }
 
+function ChangePassword({ onDone }) {
+  const [cur, setCur] = useState('')
+  const [next, setNext] = useState('')
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function submit() {
+    setErr(''); setMsg(''); setBusy(true)
+    try {
+      const r = await fetch('/api/admin/change-password', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ current_password: cur, new_password: next })
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) setErr(typeof d.detail === 'string' ? d.detail : 'Could not change the password.')
+      else { setMsg('Password changed. Signing you out…'); setCur(''); setNext(''); onDone() }
+    } catch { setErr('Network problem, please try again.') }
+    setBusy(false)
+  }
+  return (
+    <div className="booking auth-card admin-pw">
+      <h3 className="admin-sec">Change password</h3>
+      <div className="form-grid auth-grid">
+        <label>Current password<input type="password" value={cur} maxLength="100" autoComplete="current-password"
+          onChange={e => setCur(e.target.value)} /></label>
+        <label>New password<input type="password" value={next} maxLength="100" autoComplete="new-password"
+          onChange={e => setNext(e.target.value)} /></label>
+      </div>
+      <p className="auth-hint">At least 6 characters. All signed-in sessions end when it changes.</p>
+      {err && <p className="form-err">{err}</p>}
+      {msg && <p className="muted">{msg}</p>}
+      <div className="book-btns auth-btns">
+        <button className="btn btn-solid" type="button" disabled={!cur || next.length < 6 || busy} onClick={submit}>
+          {busy ? 'One moment…' : 'Update password'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export default function Admin() {
   const [me, setMe] = useState(null)
   const [password, setPassword] = useState('')
@@ -149,6 +189,7 @@ export default function Admin() {
           ))}
         </div>
       </>)}
+      <ChangePassword onDone={logout} />
     </div>
   )
 }
