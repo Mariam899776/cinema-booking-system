@@ -8,7 +8,7 @@ from typing import Dict, List, Optional
 
 from . import db
 
-app = FastAPI(title="Cinema API", version="2.1.0")
+app = FastAPI(title="Cinema API", version="2.2.0")
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 @app.middleware("http")
